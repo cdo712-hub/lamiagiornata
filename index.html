@@ -1,0 +1,66 @@
+<!doctype html><html lang="it"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>La mia giornata</title><meta name="theme-color" content="#b9a7e0">
+<link rel="manifest" href="manifest.json"><link rel="icon" href="icon-192.png">
+<style>
+:root{--bg:#b9a7e0;--paper:#fbf5ea;--ink:#1d1740;--a:#d9cdf3;--b:#cbdcf7;--c:#f8df8e;--d:#cfe3c4;--e:#f6cfcd}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 system-ui,sans-serif}
+main{max-width:520px;margin:auto;padding:16px 12px 100px}
+header{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}h1{margin:0;font-size:26px;color:#fff}h2{font-size:18px;margin:4px 0 8px}
+.p{background:var(--paper);border-radius:22px;padding:14px;margin-bottom:12px;box-shadow:inset 0 -4px 0 #0001}
+.i{display:flex;gap:10px;align-items:center;background:var(--a);border-radius:14px;padding:8px 10px;margin:8px 0}
+.i span{flex:1;overflow-wrap:anywhere}.i small{display:block;opacity:.75}.done span{text-decoration:line-through;opacity:.55}
+button,input{font:inherit;color:inherit;border:0;border-radius:12px;padding:10px;min-height:44px}
+input{background:#fff;border:1px solid #c9bfe0;min-width:0;width:100%}button{background:var(--a);cursor:pointer}
+form{display:grid;grid-template-columns:1fr 1fr;gap:8px}form input:first-child,form button{grid-column:1/-1}form button{background:var(--ink);color:#fff}
+.x{background:none;padding:4px;min-width:36px}.k{min-width:44px;border-radius:50%;background:#fff}
+progress{width:100%;accent-color:#7b62c9}
+.days{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}.days button{padding:4px;background:#fff;font-size:13px}.days .on{background:#7b62c9;color:#fff}
+nav{position:fixed;bottom:0;left:0;right:0;display:flex;gap:6px;justify-content:center;background:var(--paper);padding:8px 8px calc(8px + env(safe-area-inset-bottom))}
+nav button{flex:1;max-width:160px;background:none}nav .on{background:var(--a);font-weight:700}
+</style></head><body><main><header><h1 id="t"></h1><button id="bk">Backup</button></header><div id="v"></div></main><nav id="n"></nav>
+<input type="file" id="f" accept=".json" hidden>
+<script>
+const KEY='giornata',VER=1,$=s=>document.querySelector(s);
+const empty=()=>({v:VER,tasks:[],goals:[],habits:[]});
+const valid=d=>d&&['tasks','goals','habits'].every(k=>Array.isArray(d[k]));
+// Se cambia la struttura: aumenta VER e converti qui i dati vecchi
+const migrate=d=>{d.v=VER;return d};
+let S=empty(),locked=false,tab='oggi';
+try{const r=localStorage.getItem(KEY);if(r){const d=JSON.parse(r);if(!valid(d))throw 0;S=migrate(d)}}catch(e){locked=true}
+function save(){if(!locked)try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){alert('Salvataggio non riuscito')}render()}
+const iso=(d=new Date())=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const id=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+const btn=(a,i,l,c='x',al='')=>`<button class="${c}" data-a="${a}" data-i="${esc(i)}" aria-label="${al||l}">${l}</button>`;
+const tools=(k,i)=>btn('edit',k+':'+i,'✎','x','Modifica')+btn('del',k+':'+i,'✕','x','Elimina');
+const task=t=>`<div class="i ${t.done?'done':''}">${btn('tog',t.id,t.done?'✓':'○','k','Fatto')}<span>${esc(t.title)}<small>${[t.date!==iso()?t.date.split('-').reverse().join('/'):'',esc(t.time)].join(' ')}</small></span>${tools('tasks',t.id)}</div>`;
+const panel=(h,x,e)=>`<section class="p"><h2>${h}</h2>${x||'<p>'+e+'</p>'}</section>`;
+const by=(a,b)=>(a.date+(a.time||'99')).localeCompare(b.date+(b.time||'99'));
+function week(){const n=new Date(),m=(n.getDay()+6)%7;return[...'LMMGVSD'].map((l,i)=>[l,iso(new Date(n.getFullYear(),n.getMonth(),n.getDate()-m+i))])}
+const views={
+oggi(){const T=iso(),s=[...S.tasks].sort(by);return `<form class="p" data-k="tasks"><input name="title" placeholder="Cosa devi fare?" required><input type="date" name="date" value="${T}" required aria-label="Data"><input type="time" name="time" aria-label="Ora"><button>Aggiungi task</button></form>`
++panel('Oggi',s.filter(t=>t.date===T||(t.date<T&&!t.done)).map(task).join(''),'Nessun task per oggi. Aggiungine uno sopra.')
++panel('Prossimi',s.filter(t=>t.date>T).map(task).join(''),'Niente in programma.')},
+obiettivi(){return `<form class="p" data-k="goals"><input name="title" placeholder="Nuovo obiettivo" required><button>Aggiungi obiettivo</button></form>`
++panel('Obiettivi',S.goals.map(g=>`<div class="i"><span>${esc(g.title)} (${+g.pct}%)<progress max="100" value="${+g.pct}"></progress>${btn('less',g.id,'−10%','')} ${btn('more',g.id,'+10%','')}</span>${tools('goals',g.id)}</div>`).join(''),'Scrivi il primo obiettivo.')},
+abitudini(){return `<form class="p" data-k="habits"><input name="title" placeholder="Nuova abitudine" required><button>Aggiungi abitudine</button></form>`
++panel('Questa settimana',S.habits.map(h=>`<div class="i"><span>${esc(h.title)}</span>${tools('habits',h.id)}</div><div class="days">${week().map(([l,d])=>btn('day',h.id+':'+d,l,h.days.includes(d)?'on':'',d)).join('')}</div>`).join(''),'Aggiungi un’abitudine da seguire.')}};
+function render(){$('#t').textContent=new Date().toLocaleDateString('it-IT',{weekday:'long',day:'numeric',month:'long'});
+$('#v').innerHTML=(locked?'<p class="p">Dati salvati illeggibili: non li sovrascrivo. Le modifiche ora non vengono salvate. Importa un backup.</p>':'')+views[tab]();
+$('#n').innerHTML=Object.keys(views).map(k=>btn('tab',k,k[0].toUpperCase()+k.slice(1),k===tab?'on':'')).join('')}
+document.addEventListener('submit',e=>{e.preventDefault();const k=e.target.dataset.k,o=Object.fromEntries(new FormData(e.target));o.id=id();if(k==='goals')o.pct=0;if(k==='habits')o.days=[];S[k].push(o);save()});
+document.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(!b)return;const a=b.dataset.a,[x,y]=b.dataset.i.split(':'),find=(k,i)=>S[k].find(o=>o.id===i);
+if(a==='tab'){tab=x;return render()}
+if(a==='tog'){const t=find('tasks',x);t.done=!t.done}
+if(a==='more'||a==='less'){const g=find('goals',x);g.pct=Math.max(0,Math.min(100,g.pct+(a==='more'?10:-10)))}
+if(a==='day'){const h=find('habits',x);h.days=h.days.includes(y)?h.days.filter(d=>d!==y):[...h.days,y]}
+if(a==='del'){if(!confirm('Eliminare?'))return;S[x]=S[x].filter(o=>o.id!==y)}
+if(a==='edit'){const o=find(x,y),n=prompt('Nuovo testo',o.title);if(!n||!n.trim())return;o.title=n.trim()}
+save()});
+$('#bk').onclick=()=>{if(confirm('OK: scarica il backup.\nAnnulla: importa un backup.')){const l=document.createElement('a');l.href=URL.createObjectURL(new Blob([JSON.stringify(S)],{type:'application/json'}));l.download='backup-'+iso()+'.json';l.click()}else $('#f').click()};
+$('#f').onchange=async e=>{try{const d=JSON.parse(await e.target.files[0].text());if(!valid(d))throw 0;if(confirm('Sostituire i dati attuali?')){S=migrate(d);locked=false;save()}}catch(x){alert('File di backup non valido')}e.target.value=''};
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!document.activeElement.matches('input'))render()});
+if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+render();
+</script></body></html>
