@@ -11,21 +11,21 @@ header{display:flex;justify-content:space-between;align-items:center;margin-bott
 .i{display:flex;gap:10px;align-items:center;background:var(--a);border-radius:14px;padding:8px 10px;margin:8px 0}
 .i span{flex:1;overflow-wrap:anywhere}.i small{display:block;opacity:.75}.done span{text-decoration:line-through;opacity:.55}
 button,input{font:inherit;color:inherit;border:0;border-radius:12px;padding:10px;min-height:44px}
-input{background:#fff;border:1px solid #c9bfe0;min-width:0;width:100%}button{background:var(--a);cursor:pointer}
+select{font:inherit;color:inherit;border-radius:12px;padding:10px;min-height:44px;background:#fff;border:1px solid #c9bfe0;min-width:0}input{background:#fff;border:1px solid #c9bfe0;min-width:0;width:100%}button{background:var(--a);cursor:pointer}
 form{display:grid;grid-template-columns:1fr 1fr;gap:8px}form input:first-child,form button{grid-column:1/-1}form button{background:var(--ink);color:#fff}
 .x{background:none;padding:4px;min-width:36px}.k{min-width:44px;border-radius:50%;background:#fff}
 progress{width:100%;accent-color:#7b62c9}
 .days{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}.days button{padding:4px;background:#fff;font-size:13px}.days .on{background:#7b62c9;color:#fff}
 nav{position:fixed;bottom:0;left:0;right:0;display:flex;gap:6px;justify-content:center;background:var(--paper);padding:8px 8px calc(8px + env(safe-area-inset-bottom))}
 nav button{flex:1;max-width:160px;background:none}nav .on{background:var(--a);font-weight:700}
-</style></head><body><main><header><h1 id="t"></h1><button id="bk">Backup</button></header><div id="v"></div></main><nav id="n"></nav>
+</style></head><body><main><header><h1 id="t"></h1><div><button data-a="tab" data-i="aiuto" aria-label="Istruzioni">?</button> <button id="bk">Backup</button></div></header><div id="v"></div></main><nav id="n"></nav>
 <input type="file" id="f" accept=".json" hidden>
 <script>
-const KEY='giornata',VER=1,$=s=>document.querySelector(s);
-const empty=()=>({v:VER,tasks:[],goals:[],habits:[]});
+const KEY='giornata',VER=2,$=s=>document.querySelector(s);
+const empty=()=>({v:VER,tasks:[],goals:[],habits:[],moves:[],rec:[],budget:0});
 const valid=d=>d&&['tasks','goals','habits'].every(k=>Array.isArray(d[k]));
 // Se cambia la struttura: aumenta VER e converti qui i dati vecchi
-const migrate=d=>{d.v=VER;return d};
+const migrate=d=>{d.moves=d.moves||[];d.rec=d.rec||[];d.budget=d.budget||0;d.v=VER;return d};
 let S=empty(),locked=false,tab='oggi';
 try{const r=localStorage.getItem(KEY);if(r){const d=JSON.parse(r);if(!valid(d))throw 0;S=migrate(d)}}catch(e){locked=true}
 function save(){if(!locked)try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){alert('Salvataggio non riuscito')}render()}
@@ -38,7 +38,36 @@ const task=t=>`<div class="i ${t.done?'done':''}">${btn('tog',t.id,t.done?'✓':
 const panel=(h,x,e)=>`<section class="p"><h2>${h}</h2>${x||'<p>'+e+'</p>'}</section>`;
 const by=(a,b)=>(a.date+(a.time||'99')).localeCompare(b.date+(b.time||'99'));
 function week(){const n=new Date(),m=(n.getDay()+6)%7;return[...'LMMGVSD'].map((l,i)=>[l,iso(new Date(n.getFullYear(),n.getMonth(),n.getDate()-m+i))])}
+const CATS=['Casa','Spesa','Trasporti','Salute','Svago','Ristoranti','Abbonamenti','Altro'];
+let month=iso().slice(0,7);
+const eur=c=>(c/100).toLocaleString('it-IT',{style:'currency',currency:'EUR'});
+const cents=v=>{v=String(v).replace(/[€\s]/g,'');if(v.includes(','))v=v.replace(/\./g,'').replace(',','.');const n=Math.round(Number(v)*100);return n>0?n:0};
+const shift=(m,n)=>{const[y,x]=m.split('-');return iso(new Date(+y,+x-1+n,1)).slice(0,7)};
+// Crea i movimenti ricorrenti fino al mese corrente, una sola volta per mese
+function recur(){let changed=false;for(const t of S.rec){while(t.next<=iso().slice(0,7)){const[y,m]=t.next.split('-');const day=Math.min(t.day,new Date(+y,+m,0).getDate());
+S.moves.push({id:id(),title:t.title,amount:t.amount,type:t.type,cat:t.cat,date:t.next+'-'+String(day).padStart(2,'0')});t.next=shift(t.next,1);changed=true}}
+if(changed&&!locked)try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}}
+const sum=a=>a.reduce((n,m)=>n+m.amount,0);
+function csv(){const q=v=>{v=String(v);if(/^[=+\-@]/.test(v))v="'"+v;return'"'+v.replace(/"/g,'""')+'"'};
+const rows=[['Data','Tipo','Categoria','Descrizione','Importo'],...[...S.moves].sort(by).map(m=>[m.date,m.type,m.cat,m.title,(m.type==='Spesa'?'-':'')+(m.amount/100).toFixed(2).replace('.',',')])];
+download('\ufeff'+rows.map((x,i)=>x.map((v,j)=>i&&j===4?v:q(v)).join(';')).join('\r\n'),'text/csv','spese-'+iso()+'.csv')}
+function download(data,type,name){const l=document.createElement('a');l.href=URL.createObjectURL(new Blob([data],{type}));l.download=name;l.click()}
 const views={
+spese(){const l=S.moves.filter(m=>m.date.startsWith(month)).sort(by).reverse(),out=l.filter(m=>m.type==='Spesa'),inc=l.filter(m=>m.type==='Entrata'),o=sum(out),i=sum(inc);
+const name=new Date(month+'-01T12:00').toLocaleDateString('it-IT',{month:'long',year:'numeric'});
+const row=(m,k)=>`<div class="i"><span>${esc(m.title)}<small>${k==='rec'?'ogni mese, giorno '+m.day:m.date.split('-').reverse().join('/')} · ${esc(m.cat)}</small></span><b>${m.type==='Spesa'?'−':'+'}${eur(m.amount)}</b>${tools(k,m.id)}</div>`;
+return `<section class="p"><h2>${btn('month','-1','‹','','Mese precedente')} ${name} ${btn('month','1','›','','Mese successivo')}</h2><p>Entrate ${eur(i)}<br>Spese ${eur(o)}<br><b>Saldo ${eur(i-o)}</b></p>`
++(S.budget?`<progress max="${S.budget}" value="${Math.min(o,S.budget)}"></progress><p>${o>S.budget?'Budget superato di '+eur(o-S.budget):'Restano '+eur(S.budget-o)+' su '+eur(S.budget)}</p>`:'')
++`${btn('budget','','Imposta budget','')} ${btn('csv','','Esporta CSV','')}</section>
+<form class="p" data-k="moves"><input name="title" placeholder="Descrizione" required><input name="amount" inputmode="decimal" placeholder="Importo €" required><input type="date" name="date" value="${month===iso().slice(0,7)?iso():month+'-01'}" required aria-label="Data"><select name="type" aria-label="Tipo"><option>Spesa</option><option>Entrata</option></select><select name="cat" aria-label="Categoria">${[...CATS,'Stipendio'].map(c=>`<option>${c}</option>`).join('')}</select><label style="grid-column:1/-1"><input type="checkbox" name="monthly" style="width:auto;min-height:0"> Ripeti ogni mese</label><button>Aggiungi</button></form>`
++panel('Spese per categoria',[...new Set(out.map(m=>m.cat))].map(c=>[c,sum(out.filter(m=>m.cat===c))]).sort((a,b)=>b[1]-a[1]).map(([c,v])=>`<div>${esc(c)}: ${eur(v)}<progress max="${o}" value="${v}"></progress></div>`).join(''),'Nessuna spesa in questo mese.')
++panel('Movimenti',l.map(m=>row(m,'moves')).join(''),'Nessun movimento.')
++panel('Ricorrenti',S.rec.map(m=>row(m,'rec')).join(''),'Nessuna voce ricorrente.')},
+aiuto(){const h=(t,x)=>panel(t,'<p>'+x+'</p>');return h('Oggi','Aggiungi un task con data e ora facoltativa. Tocca il cerchio per completarlo. I task scaduti e non completati restano in Oggi.')
++h('Obiettivi','Aggiorna l’avanzamento con +10% e −10%. Non sono collegati ai task.')
++h('Abitudini','Tocca un giorno per segnarlo, ritocca per toglierlo. Il lunedì inizia una nuova settimana.')
++h('Spese','Registra spese ed entrate. “Ripeti ogni mese” inserisce la voce automaticamente. Modificare o eliminare una voce ricorrente vale solo per i mesi futuri: quelle già inserite si correggono tra i movimenti. Il budget è unico e vale per ogni mese. “Esporta CSV” crea un file per Excel.')
++h('Backup','I dati restano solo su questo telefono. Scarica spesso il backup e non caricarlo su GitHub.')},
 oggi(){const T=iso(),s=[...S.tasks].sort(by);return `<form class="p" data-k="tasks"><input name="title" placeholder="Cosa devi fare?" required><input type="date" name="date" value="${T}" required aria-label="Data"><input type="time" name="time" aria-label="Ora"><button>Aggiungi task</button></form>`
 +panel('Oggi',s.filter(t=>t.date===T||(t.date<T&&!t.done)).map(task).join(''),'Nessun task per oggi. Aggiungine uno sopra.')
 +panel('Prossimi',s.filter(t=>t.date>T).map(task).join(''),'Niente in programma.')},
@@ -46,17 +75,20 @@ obiettivi(){return `<form class="p" data-k="goals"><input name="title" placehold
 +panel('Obiettivi',S.goals.map(g=>`<div class="i"><span>${esc(g.title)} (${+g.pct}%)<progress max="100" value="${+g.pct}"></progress>${btn('less',g.id,'−10%','')} ${btn('more',g.id,'+10%','')}</span>${tools('goals',g.id)}</div>`).join(''),'Scrivi il primo obiettivo.')},
 abitudini(){return `<form class="p" data-k="habits"><input name="title" placeholder="Nuova abitudine" required><button>Aggiungi abitudine</button></form>`
 +panel('Questa settimana',S.habits.map(h=>`<div class="i"><span>${esc(h.title)}</span>${tools('habits',h.id)}</div><div class="days">${week().map(([l,d])=>btn('day',h.id+':'+d,l,h.days.includes(d)?'on':'',d)).join('')}</div>`).join(''),'Aggiungi un’abitudine da seguire.')}};
-function render(){$('#t').textContent=new Date().toLocaleDateString('it-IT',{weekday:'long',day:'numeric',month:'long'});
+function render(){recur();$('#t').textContent=new Date().toLocaleDateString('it-IT',{weekday:'long',day:'numeric',month:'long'});
 $('#v').innerHTML=(locked?'<p class="p">Dati salvati illeggibili: non li sovrascrivo. Le modifiche ora non vengono salvate. Importa un backup.</p>':'')+views[tab]();
-$('#n').innerHTML=Object.keys(views).map(k=>btn('tab',k,k[0].toUpperCase()+k.slice(1),k===tab?'on':'')).join('')}
-document.addEventListener('submit',e=>{e.preventDefault();const k=e.target.dataset.k,o=Object.fromEntries(new FormData(e.target));o.id=id();if(k==='goals')o.pct=0;if(k==='habits')o.days=[];S[k].push(o);save()});
+$('#n').innerHTML=Object.keys(views).filter(k=>k!=='aiuto').sort((a,b)=>(a==='spese')-(b==='spese')).map(k=>btn('tab',k,k[0].toUpperCase()+k.slice(1),k===tab?'on':'')).join('')}
+document.addEventListener('submit',e=>{e.preventDefault();const k=e.target.dataset.k,o=Object.fromEntries(new FormData(e.target));o.id=id();if(k==='moves'){o.amount=cents(o.amount);if(!o.amount)return alert('Importo non valido');if(o.monthly){S.rec.push({id:id(),title:o.title,amount:o.amount,type:o.type,cat:o.cat,day:+o.date.slice(8),next:shift(o.date.slice(0,7),1)})}delete o.monthly}if(k==='goals')o.pct=0;if(k==='habits')o.days=[];S[k].push(o);save()});
 document.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(!b)return;const a=b.dataset.a,[x,y]=b.dataset.i.split(':'),find=(k,i)=>S[k].find(o=>o.id===i);
 if(a==='tab'){tab=x;return render()}
+if(a==='month'){month=shift(month,+x);return render()}
+if(a==='csv')return csv();
+if(a==='budget'){const n=prompt('Budget mensile in euro (0 per toglierlo)',S.budget/100||'');if(n===null)return;S.budget=cents(n)}
 if(a==='tog'){const t=find('tasks',x);t.done=!t.done}
 if(a==='more'||a==='less'){const g=find('goals',x);g.pct=Math.max(0,Math.min(100,g.pct+(a==='more'?10:-10)))}
 if(a==='day'){const h=find('habits',x);h.days=h.days.includes(y)?h.days.filter(d=>d!==y):[...h.days,y]}
 if(a==='del'){if(!confirm('Eliminare?'))return;S[x]=S[x].filter(o=>o.id!==y)}
-if(a==='edit'){const o=find(x,y),n=prompt('Nuovo testo',o.title);if(!n||!n.trim())return;o.title=n.trim()}
+if(a==='edit'){const o=find(x,y),n=prompt('Nuovo testo',o.title);if(!n||!n.trim())return;o.title=n.trim();if(o.amount){const v=cents(prompt('Importo in euro',(o.amount/100).toFixed(2).replace('.',','))||'');if(v)o.amount=v}}
 save()});
 $('#bk').onclick=()=>{if(confirm('OK: scarica il backup.\nAnnulla: importa un backup.')){const l=document.createElement('a');l.href=URL.createObjectURL(new Blob([JSON.stringify(S)],{type:'application/json'}));l.download='backup-'+iso()+'.json';l.click()}else $('#f').click()};
 $('#f').onchange=async e=>{try{const d=JSON.parse(await e.target.files[0].text());if(!valid(d))throw 0;if(confirm('Sostituire i dati attuali?')){S=migrate(d);locked=false;save()}}catch(x){alert('File di backup non valido')}e.target.value=''};
